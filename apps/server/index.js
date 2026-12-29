@@ -12,10 +12,10 @@ const io = new Server(http, {
     cb(
       null,
       !req.headers.origin ||
-        req.headers.origin === process.env.PUBLIC_ORIGIN ||
-        ["http://", "https://"].some(
-          (s) => req.headers.origin === s + req.headers.host,
-        ),
+      req.headers.origin === process.env.PUBLIC_ORIGIN ||
+      ["http://", "https://"].some(
+        (s) => req.headers.origin === s + req.headers.host,
+      ),
     ),
 });
 install(io);

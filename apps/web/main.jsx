@@ -9,7 +9,6 @@ import {
   Volume2,
   VolumeX,
   CircleHelp,
-  Copy,
   Trophy,
   Play,
   Target,
@@ -18,10 +17,8 @@ import {
   Medal,
   LogOut,
   X,
-  Check,
 } from "lucide-react";
 import { sound, unlock } from "./audio.js";
-import QRCode from "qrcode";
 import { modes, avatars } from "../../packages/shared/protocol.js";
 import { ranks, teams, stages } from "../../packages/game-core/rules.js";
 import { command, remember, clear, set, useGame } from "./store.js";
@@ -300,11 +297,7 @@ function Home() {
   );
 }
 function Lobby({ r, me, host }) {
-  const [qr, show] = useState(""),
-    [copied, copy] = useState(false);
-  const link = location.origin + "/?join=" + r.code;
   useEffect(() => {
-    QRCode.toDataURL(link, { margin: 2, width: 180 }).then(show);
     if (r.mode === "practice" && host) command("start", r.turn);
   }, []);
   const [title, min, max] = modes[r.mode],
@@ -314,22 +307,8 @@ function Lobby({ r, me, host }) {
       <small>{title}</small>
       <h2>Waiting lobby</h2>
       <div className="flex items-center gap-4 my-4">
-        {qr && <img width="104" alt="Join QR code" src={qr} />}
         <div>
           ROOM CODE<h3>{r.code}</h3>
-          <button
-            className="link"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(link);
-                copy(true);
-              } catch {
-                prompt("Copy invite", link);
-              }
-            }}
-          >
-            {copied ? <Check /> : <Copy />} {copied ? "Copied" : "Copy invite"}
-          </button>
         </div>
       </div>
       <small>
