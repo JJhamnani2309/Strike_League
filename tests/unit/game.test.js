@@ -8,7 +8,7 @@ import {
 import { roll } from "../../packages/bowling-engine/roll.js";
 import { rack } from "../../packages/bowling-engine/rack.js";
 test("arcade bonuses and ceiling", () => {
-  expect(score(10).points * 5).toBe(75);
+  expect(score(10).points * 10).toBe(150);
   expect(score(0, 10).points).toBe(13);
   expect(score(4, 3).points).toBe(7);
   expect(score(0, 0).points).toBe(0);
@@ -74,4 +74,22 @@ test("tie breakers, shared placement, and combined doubles", () => {
     [0, 0, 9, 4],
     [0, 0, 9, 4],
   ]);
+});
+test("a slow settling rack still returns a short, score-equivalent replay", () => {
+  const shot = { x: -0.22499999999999998, power: 2 / 3, aim: 0.36, spin: 0 };
+  const result = roll(shot, rack);
+  expect(result.frames.length / 77 / 30).toBeLessThan(1.8);
+  expect(result.standing).toEqual(roll(shot, rack, false).standing);
+});
+test("power increases speed and spin bends the ball in either direction", () => {
+  const path = (power, spin) =>
+    roll({ x: 0, aim: 0, power, spin }, rack).frames;
+  const fast = path(1, 0),
+    slow = path(0.2, 0);
+  expect(fast[77 * 12 + 2]).toBeLessThan(slow[77 * 12 + 2]);
+  for (const side of [-1, 1]) {
+    const f = path(1, 0.4 * side);
+    expect(side * f[77 * 21]).toBeGreaterThan(0.05);
+    expect(side * f[77 * 20]).toBeGreaterThan(2 * side * f[77 * 10]);
+  }
 });

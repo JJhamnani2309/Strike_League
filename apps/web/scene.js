@@ -33,7 +33,7 @@ function maple() {
 }
 export function scene(el, state) {
   const renderer = new T.WebGLRenderer({
-    antialias: true,
+    antialias: false,
     powerPreference: "high-performance",
   });
   el.append(renderer.domElement);
@@ -98,7 +98,8 @@ export function scene(el, state) {
     for (const y of [0.068, 0.098]) add(stripe, red, 0, y, 0, m);
     return m;
   });
-  const sphere = new T.SphereGeometry(1, 36, 24);
+  const sphere = new T.SphereGeometry(1, 32, 20);
+  const hole = new T.SphereGeometry(1, 10, 8);
   const ball = add(sphere, solid(0x7224fe, 68), 0, 0.11, 10);
   ball.scale.setScalar(0.115);
   for (const [x, y] of [
@@ -107,14 +108,31 @@ export function scene(el, state) {
     [0, 0.32],
   ])
     add(
-      sphere,
+      hole,
       dark,
       x,
       y,
       Math.sqrt(1 - x * x - y * y) - 0.025,
       ball,
     ).scale.setScalar(0.115);
+  const ray = new T.Raycaster();
+  const pointer = new T.Vector2();
+  state.hitsBall = (event) => {
+    if (!ball.visible || state.waiting || state.replay || state.locked)
+      return false;
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointer.set(
+      (2 * (event.clientX - rect.left)) / rect.width - 1,
+      1 - (2 * (event.clientY - rect.top)) / rect.height,
+    );
+    ray.setFromCamera(pointer, camera);
+    return ray.intersectObject(ball, false).length > 0;
+  };
   const blobs = [ball, ...pins].map((_, i) => blob(i ? 0.08 : 0.125));
+  const distantPin = new T.LatheGeometry(
+    profile.map((v) => new T.Vector2(...v)),
+    8,
+  );
   for (let i = -2; i <= 2; i++) {
     const x = i * 1.72;
     bar(wood, x, -0.05, 5, 1.22, 0.1, 13);
@@ -123,7 +141,7 @@ export function scene(el, state) {
       bar(i % 2 ? purple : cyan, x + 0.785 * sign, 0.01, 5, 0.022, 0.024, 13);
       bar(dark, x + 0.83 * sign, 0, 5, 0.068, 0.09, 13);
     }
-    if (i) for (const p of rack) add(shape, white, x + p.x, 0.14, p.z);
+    if (i) for (const p of rack) add(distantPin, white, x + p.x, 0.14, p.z);
     bar(dark, x, 0.67, -1.62, 1.67, 1.34, 0.15);
     bar(purple, x, 0.54, -1.5, 1.65, 0.025, 0.04);
     for (const sign of [-1, 1])
@@ -141,19 +159,6 @@ export function scene(el, state) {
   for (let z = -1; z < 12; z += 2)
     for (const sign of [-1, 1])
       bar(z % 4 === 1 ? purple : cyan, sign * 3.6, 2.4, z, 3.1, 0.035, 0.06);
-  const guideMat = glow(0xffffff);
-  const dot = new T.SphereGeometry(0.014, 8, 6),
-    guide = Array.from({ length: 22 }, () => add(dot, guideMat, 0, 0.016, 0));
-  for (let j = -3; j <= 3; j++)
-    bar(
-      dark,
-      j * 0.137,
-      0.002,
-      7 + Math.abs(j) * 0.19,
-      0.04,
-      0.002,
-      0.04,
-    ).rotation.y = 0.785;
   // Repeated lane fixtures only need one draw per geometry/material pair.
   for (const material of [wood, dark, purple, cyan, white]) {
     const props = world.children.filter(
@@ -182,7 +187,7 @@ export function scene(el, state) {
     world.add(l);
   }
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let ratio = Math.min(1.6, devicePixelRatio),
+  let ratio = Math.min(1.4, devicePixelRatio),
     last = performance.now(),
     slow = 0,
     raf;
@@ -194,7 +199,10 @@ export function scene(el, state) {
     camera.aspect = el.clientWidth / el.clientHeight;
     camera.fov = camera.aspect < 0.65 ? 65 : 50;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(ratio);
+    // Cap the total pixel cost even on large high-DPI displays.
+    renderer.setPixelRatio(
+      Math.min(ratio, Math.sqrt(1050000 / (el.clientWidth * el.clientHeight))),
+    );
     renderer.setSize(el.clientWidth, el.clientHeight, false);
   }
   const observer = new ResizeObserver(resize);
@@ -208,7 +216,6 @@ export function scene(el, state) {
       ? [
           state.turn,
           state.x,
-          state.aim,
           state.locked,
           state.present.map((p) => p.id),
         ].join(":")
@@ -218,7 +225,8 @@ export function scene(el, state) {
       return;
     }
     idleKey = key;
-    if (t - last > 34 && ++slow > 12 && ratio > 0.75) {
+    slow = t - last > 32 ? slow + 1 : Math.max(0, slow - 1);
+    if (slow >= 5 && ratio > 0.7) {
       ratio *= 0.8;
       resize();
       slow = 0;
@@ -265,17 +273,18 @@ export function scene(el, state) {
         m.quaternion.identity();
         if (p.q) m.quaternion.copy(p.q);
       }
+      // Predict only the free roll. Contacts and pinfall always come from the server.
+      const distance = waiting
+        ? Math.min(5, (Math.max(0, t - waiting) * state.speed) / 1000)
+        : 0;
       ball.position.set(
-        x,
+        x + ((state.direction || 0) * distance) / 10,
         0.11,
-        waiting ? 10 - Math.min(0.55, (t - waiting) * 0.009) : 10,
+        10 - distance,
       );
-      ball.quaternion.identity();
+      ball.rotation.set(-distance / 0.108, 0, 0);
+      follow = distance / 10;
     }
-    guide.forEach((m, i) => {
-      m.visible = !locked && !waiting && !replay;
-      m.position.set(x + (state.aim * i) / 22, 0.016, 9.68 - i * 0.43);
-    });
     [ball, ...pins].forEach((m, i) => {
       const b = blobs[i];
       b.visible = m.visible && m.position.y > 0;
@@ -289,6 +298,7 @@ export function scene(el, state) {
   }
   raf = requestAnimationFrame(animate);
   return () => {
+    delete state.hitsBall;
     observer.disconnect();
     cancelAnimationFrame(raf);
     world.traverse((o) => {

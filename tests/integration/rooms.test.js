@@ -9,13 +9,16 @@ test("duel, host migration, resume, validation, simultaneous shots, rematch, cle
     await b.wait((r) => r.host === b.info.id);
     const c = await env.connect();
     expect((await c.cmd("resume", { code, token })).id).toBe(a.info.id);
-    await c.cmd("ready", true);
-    await b.cmd("start", b.room.turn);
+    await b.wait((r) => r.host === a.info.id);
+    await b.cmd("ready", true);
+    await c.cmd("start", b.room.turn);
     await Promise.all([b, c].map((s) => s.wait((r) => r.phase === "play")));
     expect((await b.cmd("shot", shot(b, 1))).error).toBeTruthy();
     expect(
       (await c.cmd("shot", { ...shot(c), points: 75 })).error,
     ).toBeTruthy();
+    expect(b.room.count).toBe(10);
+    expect((await b.cmd("shot", { ...shot(b), frame: 11 })).error).toBeTruthy();
     const d = shot(b);
     const [one, two, dup] = await Promise.all([
       b.cmd("shot", d),
@@ -26,7 +29,7 @@ test("duel, host migration, resume, validation, simultaneous shots, rematch, cle
     expect(one.strike && two.strike).toBe(true);
     await b.wait((r) => r.frame === 2);
     expect((await b.cmd("shot", d)).error).toBeTruthy();
-    for (let i = 2; i <= 5; i++) {
+    for (let i = 2; i <= 10; i++) {
       await Promise.all(
         [b, c].map(async (s) => {
           await s.wait((r) => r.frame === i);
@@ -35,8 +38,8 @@ test("duel, host migration, resume, validation, simultaneous shots, rematch, cle
       );
     }
     await b.wait((r) => r.phase === "results");
-    expect(b.room.players.map((p) => p.points)).toEqual([75, 75]);
-    await b.cmd("rematch", b.room.turn);
+    expect(b.room.players.map((p) => p.points)).toEqual([150, 150]);
+    await c.cmd("rematch", b.room.turn);
     await b.wait((r) => r.phase === "intro");
     b.close();
     c.close();
@@ -49,7 +52,7 @@ test("duel, host migration, resume, validation, simultaneous shots, rematch, cle
 test("office deadlines advance through all rounds with spectator", async () => {
   const env = await setup({ scale: 0.01 });
   try {
-    const [h] = await env.group("office", 7);
+    const [h, guest] = await env.group("office", 7);
     await h.cmd("start", h.room.turn);
     await h.wait((r) => r.phase === "play");
     const s = await env.connect();
@@ -59,6 +62,25 @@ test("office deadlines advance through all rounds with spectator", async () => {
     expect((await s.cmd("shot", shot(s))).error).toBeTruthy();
     await s.wait((r) => r.phase === "results");
     expect(s.room.stage).toBe(2);
+    const turn = s.room.turn;
+    h.disconnect();
+    await guest.wait((r) => r.host === guest.info.id);
+    const original = await env.connect();
+    const { code, token } = h.info;
+    await original.cmd("resume", { code, token });
+    await guest.wait((r) => r.host === h.info.id);
+    await original.wait((r) => r.phase === "results");
+    expect(
+      await guest.cmd("requestRematch", { turn, requested: true }),
+    ).toEqual({});
+    await original.wait((r) => r.players.some((p) => p.requested));
+    expect((await guest.cmd("rematch", turn)).error).toBeTruthy();
+    await original.cmd("rematch", turn);
+    await guest.wait((r) => r.phase === "lobby");
+    expect(guest.room.players.find((p) => p.id === guest.info.id).ready).toBe(
+      true,
+    );
+    expect(guest.room.players.some((p) => p.requested)).toBe(false);
   } finally {
     await env.close();
   }
@@ -73,7 +95,7 @@ test("four concurrent doubles players and two-ball score", async () => {
       clients.map(async (s) => {
         await s.wait((r) => r.phase === "play");
         const a = await s.cmd("shot", shot(s, 0));
-        expect(a.n).toBe(7);
+        expect(a.n).toBe(6);
         await sleep(a.duration * 0.15 + 100);
         const b = await s.cmd("shot", { ...shot(s, 0.49), attempt: 1, aim: 1 });
         expect(b.gutter).toBe(true);
@@ -81,10 +103,10 @@ test("four concurrent doubles players and two-ball score", async () => {
     );
     await h.wait((r) => r.frame === 2);
     expect(h.room.players.map((p) => [p.team, p.points])).toEqual([
-      [0, 7],
-      [1, 7],
-      [0, 7],
-      [1, 7],
+      [0, 6],
+      [1, 6],
+      [0, 6],
+      [1, 6],
     ]);
   } finally {
     await env.close();

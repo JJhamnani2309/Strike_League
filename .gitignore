@@ -3,9 +3,10 @@ output/playwright/
 playwright-report/
 .env
 dist/
-.aws/
-.codex/
-.agents/
 output/
 .env.*
 !.env.example
+
+# Keep README as the sole tracked Markdown document
+*.md
+!README.md

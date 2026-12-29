@@ -20,10 +20,11 @@ import {
   X,
   Check,
 } from "lucide-react";
+import { sound, unlock } from "./audio.js";
 import QRCode from "qrcode";
 import { modes, avatars } from "../../packages/shared/protocol.js";
 import { ranks, teams, stages } from "../../packages/game-core/rules.js";
-import { command, remember, clear, set, useGame, sound } from "./store.js";
+import { command, remember, clear, set, useGame } from "./store.js";
 import "@fontsource/barlow-condensed/latin-800-italic.css";
 import "@fontsource-variable/outfit/index.css";
 import "./style.css";
@@ -66,15 +67,15 @@ function Guide({ close }) {
   const slides = [
     [
       "Line it up",
-      "Drag sideways to position the ball. Follow the dotted guide or use the arrow buttons.",
+      "Drag sideways to position the ball. The starting spot changes each frame. Use the arrows for small adjustments and aim just off the head pin.",
     ],
     [
       "Let it fly",
-      "Swipe up to roll. Longer, faster swipes add power. Angle your swipe to aim and curve it to add spin. Or tap Bowl for a straight shot.",
+      "Hold the ball with your mouse or hold Bowl to charge. Slide left or right while holding to add spin, then release. A quick tap rolls straight at 80%. You can also swipe up on the lane and curve your swipe.",
     ],
     [
       "Arcade scoring",
-      "Each pin is 1 point. Clear ten on ball two for a spare (+3), or on ball one for a strike (+5). Five frames, 25 seconds each, up to 75 points. Everyone bowls together.",
+      "Each pin is 1 point. Clear ten on ball two for a spare (+3), or on ball one for a strike (+5). Ten frames, 16 seconds each, up to 150 points. The final frame has no extra throws. Everyone bowls together.",
     ],
   ];
   return (
@@ -108,7 +109,7 @@ function Home() {
     [avatar, pick] = useState(+localStorage.avatar || 0),
     [busy, wait] = useState(false),
     [records, load] = useState([]);
-  async function enter(practice = false) {
+  async function enter() {
     if (busy) return;
     wait(true);
     const guest = { name: name.trim() || "Guest", avatar };
@@ -116,7 +117,7 @@ function Home() {
     localStorage.avatar = avatar;
     const res = await (page === "join"
       ? command("join", { ...guest, code })
-      : command("create", { ...guest, mode: practice ? "practice" : mode }));
+      : command("create", { ...guest, mode }));
     if (!res.error) remember(res);
     wait(false);
   }
@@ -149,7 +150,10 @@ function Home() {
           <button
             className="practice"
             disabled={busy}
-            onClick={() => enter(true)}
+            onClick={() => {
+              choose("practice");
+              go("profile");
+            }}
           >
             <Play size={17} fill="currentColor" /> Solo practice{" "}
             <ArrowRight size={18} />
@@ -230,12 +234,20 @@ function Home() {
       </Panel>
     );
   return (
-    <Panel back={() => go(page === "join" ? "home" : "create")}>
+    <Panel
+      back={() =>
+        go(page === "join" || mode === "practice" ? "home" : "create")
+      }
+    >
       <small>{page === "join" ? "JOIN ROOM" : modes[mode][0]}</small>
       <h2>Player setup</h2>
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          if (!name.trim()) {
+            set({ error: "Enter a nickname to play" });
+            return;
+          }
           enter();
         }}
       >
@@ -276,7 +288,11 @@ function Home() {
           ))}
         </div>
         <button className="primary" disabled={busy}>
-          {page === "join" ? "Join room" : "Create room"}
+          {page === "join"
+            ? "Join room"
+            : mode === "practice"
+              ? "Start practice"
+              : "Create room"}
           <ArrowRight />
         </button>
       </form>
@@ -367,6 +383,19 @@ function Board({ r, me }) {
           <b>
             {p.name}
             {p.id === me.id ? " (you)" : ""}
+            {r.phase === "play" && (
+              <span className="lastRoll">
+                {!p.online
+                  ? "Offline"
+                  : p.balls[0] === 10
+                    ? "Strike +15"
+                    : p.balls.length === 2 && p.balls[0] + p.balls[1] === 10
+                      ? "Spare +13"
+                      : p.balls.length
+                        ? "Pins: " + p.balls.join(" + ")
+                        : "Aiming"}
+              </span>
+            )}
           </b>
           {r.mode === "doubles"
             ? p.team
@@ -391,6 +420,15 @@ function Match({ r, user }) {
     const id = setInterval(() => tick(Date.now()), 150);
     return () => clearInterval(id);
   }, []);
+  const seconds = Math.ceil((r.end - now - offset) / 1000);
+  useEffect(() => {
+    if (["intro", "reveal"].includes(r.phase) && seconds > 0 && seconds <= 3)
+      sound("tick");
+  }, [seconds, r.phase]);
+  useEffect(() => {
+    if (r.phase === "results") sound("podium");
+    if (r.phase === "play") sound("start");
+  }, [r.turn]);
   const me = r.players.find((p) => p.id === user.id);
   if (!me) return <p>Joining…</p>;
   const host = r.host === user.id;
@@ -401,6 +439,10 @@ function Match({ r, user }) {
   const title = r.mode === "office" ? stages[r.stage][0] : modes[r.mode][0];
   const sorted = ranks(r.players);
   const leader = sorted[0];
+  const requests = r.players.filter(
+    (p) => p.online && p.id !== r.host && p.requested,
+  );
+  const personal = sorted.find((p) => p.id === me.id);
   const sheet = <Board {...{ r, me }} />;
   const combined = duo ? (
     <small>
@@ -414,6 +456,12 @@ function Match({ r, user }) {
           <Trophy size={52} color="#ffc943" />
         </motion.div>
         <small>FINAL STANDINGS</small>
+        <div className="boardMeta">
+          Host ·{" "}
+          {host
+            ? "You"
+            : r.players.find((p) => p.id === r.host)?.name || "Offline"}
+        </div>
         <h2>
           {duo
             ? a === b
@@ -456,8 +504,29 @@ function Match({ r, user }) {
             Rematch
           </button>
         ) : (
-          <p>Waiting for the host to rematch</p>
+          <button
+            className={me.requested ? "secondary" : "primary"}
+            onClick={() =>
+              command("requestRematch", {
+                turn: r.turn,
+                requested: !me.requested,
+              })
+            }
+          >
+            {me.requested ? "Cancel rematch request" : "Request rematch"}
+          </button>
         )}
+        <div className="rematchStatus" role="status">
+          {host
+            ? requests.length > 0 &&
+              (requests.length === 1
+                ? requests[0].name + " wants a rematch"
+                : requests.length + " players want a rematch")
+            : me.requested
+              ? "Request sent · Waiting for " +
+                (r.players.find((p) => p.id === r.host)?.name || "the host")
+              : "The host starts the rematch."}
+        </div>
       </Panel>
     );
   if (r.phase !== "play")
@@ -506,33 +575,55 @@ function Match({ r, user }) {
           　<em>{time}s</em>
         </h3>
         {combined}
-        <button onClick={() => toggle(!board)}>
+        <button aria-label="Room leaderboard" onClick={() => toggle(!board)}>
           <Trophy size={17} />
+          <span className="boardLabel">Live ranks</span>
           {(r.mode === "duel"
             ? sorted
-            : [me, ...sorted.filter((p) => p.id !== me.id)]
+            : personal
+              ? [personal, ...sorted.filter((p) => p.id !== me.id)]
+              : sorted
           )
             .slice(0, 2)
             .map((p) => (
               <span key={p.id}>
-                {p.name.slice(0, 10)} <b>{p.points}</b>
+                #{p.rank} {p.name.slice(0, 7)} <b>{p.points}</b>
               </span>
             ))}
         </button>
       </div>
-      <aside className={board ? "expanded" : ""}>
-        <button className="link" onClick={() => toggle(false)}>
-          Leaderboard {board && <X />}
-        </button>
+      <aside aria-label="Live standings" className={board ? "expanded" : ""}>
+        <div className="boardHead">
+          <small>Live leaderboard</small>
+          <button aria-label="Close leaderboard" onClick={() => toggle(false)}>
+            <X size={18} />
+          </button>
+        </div>
+        <div className="boardMeta">
+          Room {r.code} · {sorted.length}{" "}
+          {sorted.length === 1 ? "player" : "players"}
+        </div>
         {sheet}
+        {personal && sorted.length > 1 && r.mode !== "office" && (
+          <div className="rankGap" aria-live="polite">
+            #{personal.rank} ·{" "}
+            {personal.rank === 1
+              ? sorted[1].rank === 1
+                ? "Tied for first"
+                : sorted[1].points === personal.points
+                  ? "Ahead on tiebreak"
+                  : "Leading by " +
+                    (personal.points - sorted[1].points) +
+                    " pts"
+              : leader.points === personal.points
+                ? "Tied on points"
+                : leader.points - personal.points + " pts to first"}
+          </div>
+        )}
       </aside>
-      {me.spectator ? (
-        <Panel>Watching live{sheet}</Panel>
-      ) : (
-        <Suspense fallback={<Panel>Lighting up your lane…</Panel>}>
-          <Lane {...{ r, me, user }} />
-        </Suspense>
-      )}
+      <Suspense fallback={<Panel>Lighting up your lane…</Panel>}>
+        <Lane {...{ r, me, user }} />
+      </Suspense>
     </>
   );
 }
@@ -548,7 +639,11 @@ function App() {
   }, [error]);
   return (
     <MotionConfig reducedMotion="user">
-      <div className={play ? "shell game" : "shell"}>
+      <div
+        onPointerDownCapture={unlock}
+        onKeyDownCapture={unlock}
+        className={play ? "shell game" : "shell"}
+      >
         <header>
           <Brand />
           <div className="flex items-center gap-3">

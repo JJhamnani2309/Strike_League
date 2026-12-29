@@ -612,3 +612,155 @@ aside .list {
 .controls button {
   touch-action: manipulation;
 }
+.game aside {
+  width: min(300px, 94vw);
+  right: 3vw;
+  text-align: left;
+}
+.boardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.boardHead small {
+  letter-spacing: 0.1em;
+}
+.boardHead small:before {
+  content: "";
+  height: 7px;
+  width: 7px;
+  border-radius: 50%;
+  background: #40efbc;
+}
+.boardHead button {
+  width: 44px;
+}
+.boardMeta,
+.lastRoll {
+  display: block;
+  font-size: 13px;
+  font-weight: 450;
+  color: #bec8e1;
+}
+.rankGap {
+  color: var(--ice);
+  font-size: 14px;
+  margin-top: 10px;
+}
+.score .boardLabel {
+  color: var(--ice);
+  font-size: 12px;
+}
+@media (min-width: 951px) {
+  .game aside.expanded {
+    width: 330px;
+  }
+  .game aside:not(.expanded) .boardHead button {
+    display: none;
+  }
+}
+@media (max-width: 950px) {
+  .game .score button {
+    font-size: 12px;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 8px;
+  }
+  .game aside.expanded {
+    top: 12%;
+    max-height: 78dvh;
+    overflow: auto;
+  }
+  .game aside .list {
+    max-height: 46dvh;
+  }
+}
+.rematchStatus {
+  text-align: center;
+  color: #bfc3dc;
+}
+.panel .secondary {
+  width: 100%;
+  margin: 16px 0;
+}
+.watchInfo {
+  padding: 10px 18px;
+  background: #080b27ed;
+  border: 1px solid #48f4ff70;
+  border-radius: 14px;
+  min-width: 170px;
+}
+.watchInfo small {
+  justify-content: center;
+  font-size: 11px;
+}
+.watchInfo b {
+  display: block;
+  max-width: 42vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.watchInfo span {
+  font-size: 13px;
+  color: #bbc6de;
+}
+.watching button {
+  padding: 0 10px;
+}
+.controls .release {
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  min-width: 132px;
+}
+.game:has(.charge) .notice {
+  visibility: hidden;
+}
+.charge {
+  pointer-events: none;
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 216px;
+  background: #070a23f5;
+  border-radius: 18px;
+  padding: 8px 12px;
+  border: 1px solid #ffffff36;
+  display: grid;
+  justify-items: center;
+}
+.charge svg {
+  width: 100%;
+  fill: none;
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+.charge strong {
+  margin-top: -28px;
+  line-height: 28px;
+  font-size: 24px;
+}
+.charge span {
+  font-size: 13px;
+  color: #e0ccff;
+}
+@media (max-height: 600px) {
+  .charge {
+    bottom: calc(100% + 4px);
+    width: 174px;
+    padding: 4px 8px;
+  }
+  .charge strong {
+    font-size: 18px;
+    margin-top: -22px;
+    line-height: 22px;
+  }
+}
+.charge.fromBall {
+  bottom: calc(32dvh - max(16px, env(safe-area-inset-bottom)));
+  user-select: none;
+}
+.notice {
+  pointer-events: none;
+}

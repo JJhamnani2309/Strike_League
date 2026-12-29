@@ -49,11 +49,42 @@ for (const mode of ["1v1 Duel", "Office Championship"])
         ).toBeVisible();
         await capture(a, "tournament");
         await capture(b, "tournament-mobile");
+        test.setTimeout(150000);
+        for (const count of [4, 3, 3]) {
+          for (let frame = 1; frame <= count; frame++) {
+            await Promise.all(
+              pages.map(async (p) => {
+                await expect(p.locator(".score h3")).toContainText(
+                  frame === count ? "Final" : frame + " / " + count,
+                  { timeout: 18000 },
+                );
+                const steps = [0, 2, -2, 2, -4][frame];
+                for (let i = 0; i < Math.abs(steps); i++)
+                  await click(p, steps > 0 ? "Aim right" : "Aim left");
+                await click(p, /Bowl/);
+              }),
+            );
+          }
+        }
+        await expect(a.getByText("Shared victory")).toBeVisible();
+        await a.reload();
+        await expect(a.getByText("Host · You")).toBeVisible();
+        await click(b, "Request rematch");
+        await expect(a.getByText("Leo wants a rematch")).toBeVisible();
+        await capture(a, "office-host");
+        await capture(b, "office-guest");
+        await click(a, "Rematch");
+        await expect(
+          a.getByRole("button", { name: "Start match" }),
+        ).toBeEnabled();
+        await expect(b.getByText("Waiting lobby")).toBeVisible();
         return;
       }
       await expect(b.locator("canvas")).toBeVisible();
       await capture(a, "lane");
       await capture(b, "mobile");
+      await click(a, "Aim right");
+      await click(a, "Aim right");
       await a.mouse.move(680, 610);
       await a.mouse.down();
       await a.mouse.move(680, 75, { steps: 5 });
@@ -70,27 +101,39 @@ for (const mode of ["1v1 Duel", "Office Championship"])
           return Math.round((n * 1000) / (performance.now() - start));
         }),
       );
+      await click(b, "Room leaderboard");
+      await expect(b.locator("aside .row").first()).toContainText("Ava");
+      await expect(b.locator("aside .row").first()).toContainText("Strike +15");
+      await capture(b, "leaderboard");
+      await click(b, "Close leaderboard");
+      await expect(a.locator(".watchInfo")).toContainText("Leo");
       await click(b, "Aim right");
       await click(b, "Aim right");
       await b.getByRole("button", { name: /Bowl/ }).tap();
-      await expect(b.locator(".score h3")).toContainText("2 / 5");
+      await expect(a.locator(".watchInfo")).toContainText("LIVE THROW");
+      await capture(a, "watching");
+      await expect(b.locator(".score h3")).toContainText("2 / 10");
       await b.reload();
-      await expect(b.locator(".score h3")).toContainText("2 / 5");
-      for (let i = 2; i <= 5; i++) {
+      await expect(b.locator(".score h3")).toContainText("2 / 10");
+      for (let i = 2; i <= 10; i++) {
         await Promise.all(
           pages.map(async (p) => {
             await expect(p.locator(".score h3")).toContainText(
-              i === 5 ? "Final" : i + " / 5",
+              i === 10 ? "Final" : i + " / 10",
             );
-            await click(p, "Aim right");
-            await click(p, "Aim right");
+            const steps = [0, 0, -2, 2, -4, 4, 4, 0, -2, 2, 2][i];
+            for (let j = 0; j < Math.abs(steps); j++)
+              await click(p, steps > 0 ? "Aim right" : "Aim left");
             await click(p, /Bowl/);
           }),
         );
       }
       await expect(a.getByText("Shared victory")).toBeVisible();
+      await expect(a.locator(".row strong")).toHaveText(["150", "150"]);
       await capture(a, "results");
       await capture(b, "results-phone");
+      await click(b, "Request rematch");
+      await expect(a.getByText("Leo wants a rematch")).toBeVisible();
       await click(a, "Rematch");
       await expect(b.getByText(/GET READY/)).toBeVisible();
     } finally {
@@ -123,6 +166,9 @@ test("practice touch swipe, tutorial and second ball", async ({ browser }) => {
   await click(page, "Next");
   await click(page, "Got it");
   await click(page, "Solo practice");
+  await page.getByLabel("Nickname").fill("Sam");
+  await click(page, "Start practice");
+  await expect(page.locator(".score")).toContainText("Sam");
   await expect(page.locator("canvas")).toBeVisible();
   const cdp = await page.context().newCDPSession(page);
   const touch = (type, x, y) =>
@@ -137,7 +183,7 @@ test("practice touch swipe, tutorial and second ball", async ({ browser }) => {
   await expect(page.getByText(/0 down/)).toBeVisible();
   await page.getByRole("button", { name: /Bowl/ }).tap();
   await expect.poll(() => attempts).toEqual([0, 1]);
-  await expect(page.locator(".score h3")).toContainText("2 / 5");
+  await expect(page.locator(".score h3")).toContainText("2 / 10");
   expect(errors).toEqual([]);
   await page.close();
 });

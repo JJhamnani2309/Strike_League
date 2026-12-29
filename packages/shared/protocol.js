@@ -1,4 +1,5 @@
 import { z } from "zod";
+export const standard = { frames: 10, frameMs: 16000, limitMs: 175000 };
 export const modes = {
   quick: ["Quick Match", 2, 8],
   duel: ["1v1 Duel", 2, 2],
@@ -23,11 +24,14 @@ export const events = {
   resume: z.strictObject({ code, token: z.string().length(48) }),
   ready: z.boolean(),
   leave: z.null(),
+  sync: z.null(),
   start: z.string().uuid(),
   rematch: z.string().uuid(),
+  requestRematch: z.strictObject({ turn: z.uuid(), requested: z.boolean() }),
+  watch: z.strictObject({ turn: z.uuid(), target: z.uuid().nullable() }),
   shot: z.strictObject({
     id: z.string().uuid(),
-    frame: z.int().min(1).max(5),
+    frame: z.int().min(1).max(standard.frames),
     turn: z.string().uuid(),
     attempt: z.int().min(0).max(1),
     x: z.number().min(-0.49).max(0.49),

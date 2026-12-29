@@ -1,5 +1,5 @@
 import { randomInt, randomBytes, randomUUID } from "node:crypto";
-import { events, modes } from "../../packages/shared/protocol.js";
+import { events, modes, standard } from "../../packages/shared/protocol.js";
 import {
   advance,
   ranks,
@@ -22,6 +22,7 @@ const stats = () => ({
   group: 0,
   balls: [],
   done: false,
+  requested: false,
 });
 function check(ok, message = "Action unavailable") {
   if (!ok) throw Error(message);
@@ -32,7 +33,7 @@ export function install(io, { scale = 1, ttl = 120000, engine = pool() } = {}) {
   function send(r) {
     const { code, mode, host, phase, turn, frame, count, end, stage } = r;
     const players = r.players.map(
-      ({ token, socket, pins, pending, seen, until, ...p }) => ({
+      ({ token, socket, pins, pending, seen, until, watching, ...p }) => ({
         ...p,
         online: !!socket,
         busy: !!pending,
@@ -54,6 +55,7 @@ export function install(io, { scale = 1, ttl = 120000, engine = pool() } = {}) {
     r.dirty = false;
   }
   function phase(r, name, ms) {
+    for (const player of r.players) player.watching = null;
     r.phase = name;
     r.end = ms ? Date.now() + ms * scale : 0;
     r.turn = randomUUID();
@@ -61,7 +63,9 @@ export function install(io, { scale = 1, ttl = 120000, engine = pool() } = {}) {
   }
   function frame(r) {
     const [, count, ms] =
-      r.mode === "office" ? stages[r.stage] : ["", 5, 25000];
+      r.mode === "office"
+        ? stages[r.stage]
+        : ["", standard.frames, standard.frameMs];
     r.frame++;
     r.count = count;
     for (const p of active(r))
@@ -135,10 +139,12 @@ export function install(io, { scale = 1, ttl = 120000, engine = pool() } = {}) {
       socket.leave(r.code);
       p.socket = null;
       p.left = Date.now();
+      p.watching = null;
       if (leave && (r.phase === "lobby" || p.spectator))
         r.players = r.players.filter((v) => v !== p);
       if (r.host === p.id)
         r.host = r.players.find((v) => v.socket && !v.spectator)?.id;
+      if (leave && p.id === r.owner) r.owner = r.host;
       if (!r.players.length) rooms.delete(r.code);
       else r.dirty = true;
       r = p = null;
@@ -186,12 +192,41 @@ export function install(io, { scale = 1, ttl = 120000, engine = pool() } = {}) {
           r.players.push(p);
         }
         p.socket = socket;
-        if (!p.spectator) r.host ??= p.id;
+        // A disconnect delegates control, but the room creator can reclaim it
+        // by proving their identity with the original rejoin token.
+        if (event === "create") r.owner = p.id;
+        if (p.id === r.owner || (!r.host && !p.spectator)) r.host = p.id;
         socket.join(r.code);
         r.dirty = true;
         return { id: p.id, code: r.code, token: p.token, pins: p.pins };
       }
       check(p && p.socket === socket, "Join first");
+      if (event === "requestRematch") {
+        check(r.phase === "results" && r.turn === d.turn && p.id !== r.host);
+        p.requested = d.requested;
+        r.dirty = true;
+        return;
+      }
+      if (event === "watch") {
+        check(
+          r.phase === "play" && r.turn === d.turn && (p.done || p.spectator),
+        );
+        if (!d.target) {
+          p.watching = null;
+          return;
+        }
+        const target = r.players.find(
+          (v) => v.id === d.target && v !== p && !v.spectator && v.socket,
+        );
+        if (!target) return { unavailable: true };
+        p.watching = target.id;
+        return { pins: target.pins };
+      }
+      if (event === "sync") {
+        r.dirty = true;
+        p.needsRack = !!p.pending;
+        return { turn: r.turn, pins: p.pins };
+      }
       if (event === "leave") {
         detach(true);
         return;
@@ -220,7 +255,7 @@ export function install(io, { scale = 1, ttl = 120000, engine = pool() } = {}) {
               s?.disconnect(true);
             }
           for (const v of r.players)
-            Object.assign(v, stats(), { ready: false, spectator: false });
+            Object.assign(v, stats(), { ready: v.requested, spectator: false });
           phase(r, "lobby", 0);
           if (
             !["duel", "practice"].includes(r.mode) ||
@@ -243,7 +278,9 @@ export function install(io, { scale = 1, ttl = 120000, engine = pool() } = {}) {
         });
         r.stage = r.frame = 0;
         r.match = randomUUID();
-        r.limit = Date.now() + (r.mode === "office" ? 270000 : 150000) * scale;
+        r.limit =
+          Date.now() +
+          (r.mode === "office" ? 270000 : standard.limitMs) * scale;
         phase(r, "intro", r.mode === "office" ? 10000 : 3000);
         return;
       }
@@ -293,8 +330,22 @@ export function install(io, { scale = 1, ttl = 120000, engine = pool() } = {}) {
         ((frames.length / (7 * (before.length + 1))) * 1000) / 30,
       );
       player.until = Date.now() + duration * scale;
-      if (player.socket !== socket)
+      if (player.socket !== socket || player.needsRack)
         player.socket?.emit("rack", { turn: room.turn, pins: standing });
+      // Send each sampled throw only to people currently watching this lane.
+      for (const viewer of room.players) {
+        if (viewer.watching === player.id && viewer.socket) {
+          viewer.socket.emit("laneReplay", {
+            turn: room.turn,
+            target: player.id,
+            before,
+            standing,
+            frames: Buffer.from(frames.buffer),
+            duration,
+          });
+        }
+      }
+      player.needsRack = false;
       room.dirty = true;
       return {
         standing,

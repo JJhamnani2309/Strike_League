@@ -1,6 +1,28 @@
 import R from "@dimforge/rapier3d-compat";
 await R.init();
 const dt = 1 / 120;
+// Preserve the approach and impact at real speed. Sample the full settling
+// period more sparsely so a wobbling pin cannot hold the lane for 4.5s.
+function replay(frames, stride, speed) {
+  const count = frames.length / stride;
+  const impact = Math.ceil(30 * (10 / speed + 0.22));
+  const length = Math.min(count, impact + 16);
+  if (count === length) return new Float32Array(frames);
+  const samples = new Float32Array(length * stride);
+  for (let i = 0; i < length; i++) {
+    const source =
+      i <= impact
+        ? i
+        : impact +
+          Math.round(
+            ((i - impact) * (count - 1 - impact)) / (length - 1 - impact),
+          );
+    for (let j = 0; j < stride; j++)
+      samples[i * stride + j] = frames[source * stride + j];
+  }
+  return samples;
+}
+
 export function roll({ x, aim, power, spin }, pins, record = true) {
   const world = new R.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = dt;
@@ -16,7 +38,7 @@ export function roll({ x, aim, power, spin }, pins, record = true) {
       if (p.q) b.setRotation(p.q, true);
       b.setAngularDamping(0.45);
       world.createCollider(
-        C.cylinder(0.068, 0.04)
+        C.cylinder(0.068, 0.042)
           .setTranslation(0, -0.072, 0)
           .setMass(0.95)
           .setRestitution(0.32)
@@ -91,7 +113,11 @@ export function roll({ x, aim, power, spin }, pins, record = true) {
         ? []
         : [{ id: pins[i].id, x, z, q: { x: q.x, y: q.y, z: q.z, w: q.w } }];
     });
-    return { standing, gutter, frames: new Float32Array(frames) };
+    return {
+      standing,
+      gutter,
+      frames: replay(frames, 7 * (pins.length + 1), speed),
+    };
   } finally {
     world.free();
   }
