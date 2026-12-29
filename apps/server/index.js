@@ -6,13 +6,21 @@ import { results } from "./db.js";
 const app = express();
 app.disable("x-powered-by");
 const http = createServer(app);
+const allowedOrigins = (process.env.PUBLIC_ORIGIN || "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 const io = new Server(http, {
   maxHttpBufferSize: 4096,
+  cors: {
+    origin: allowedOrigins,
+    methods: ["GET", "POST"],
+  },
   allowRequest: (req, cb) =>
     cb(
       null,
       !req.headers.origin ||
-      req.headers.origin === process.env.PUBLIC_ORIGIN ||
+      allowedOrigins.includes(req.headers.origin) ||
       ["http://", "https://"].some(
         (s) => req.headers.origin === s + req.headers.host,
       ),

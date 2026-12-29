@@ -22,7 +22,11 @@ export function finishShot() {
     ...(room ? { room, offset: room.now - Date.now() } : {}),
   });
 }
-export const socket = io({ autoConnect: false });
+export const socket = io(
+  import.meta.env.VITE_SERVER_URL ||
+    "https://strikeleague-production.up.railway.app",
+  { autoConnect: false },
+);
 export const command = (event, data) =>
   new Promise((resolve) => {
     if (event === "shot" && !socket.connected)
