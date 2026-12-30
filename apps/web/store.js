@@ -24,9 +24,7 @@ export function finishShot() {
 }
 export const socket = io(
   import.meta.env.VITE_SERVER_URL ||
-    (import.meta.env.DEV
-      ? "http://localhost:3000"
-      : "https://strikeleague-production.up.railway.app"),
+    (import.meta.env.DEV ? "http://localhost:3000" : undefined),
   { autoConnect: false },
 );
 export const command = (event, data) =>
